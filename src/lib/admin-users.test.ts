@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accessCodeIsLiveWhere } from "@/lib/access-code-expiry";
 
-const { countMock, findManyMock } = vi.hoisted(() => ({
+const { countMock, findManyMock, findUniqueMock, practiceSessionCountMock, practiceSessionFindManyMock, completionGroupByMock } = vi.hoisted(() => ({
   countMock: vi.fn(),
   findManyMock: vi.fn(),
+  findUniqueMock: vi.fn(),
+  practiceSessionCountMock: vi.fn(),
+  practiceSessionFindManyMock: vi.fn(),
+  completionGroupByMock: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -12,8 +16,10 @@ vi.mock("@/lib/prisma", () => ({
     user: {
       count: countMock,
       findMany: findManyMock,
-      findUnique: vi.fn(),
+      findUnique: findUniqueMock,
     },
+    practiceSession: { count: practiceSessionCountMock, findMany: practiceSessionFindManyMock },
+    practiceExerciseCompletion: { groupBy: completionGroupByMock },
   },
 }));
 
@@ -44,6 +50,7 @@ function userRecord(overrides: {
     createdAt: new Date("2026-08-01T00:00:00.000Z"),
     lastSignInAt: overrides.lastSignInAt ?? null,
     lastActiveAt: overrides.lastActiveAt ?? null,
+    lastPracticeAt: null,
     timezone: overrides.timezone ?? null,
     isAdmin: false,
     isBlocked: false,
@@ -67,8 +74,10 @@ describe("admin user list helpers", () => {
   beforeEach(() => {
     countMock.mockReset();
     findManyMock.mockReset();
+    practiceSessionFindManyMock.mockReset();
     countMock.mockResolvedValue(0);
     findManyMock.mockResolvedValue([]);
+    practiceSessionFindManyMock.mockResolvedValue([]);
   });
 
   it("normalizes a search, status, and rejects invalid page values", () => {
@@ -85,9 +94,10 @@ describe("admin user list helpers", () => {
   });
 
   it("resolves a duplicated query-string param to its first value, matching URLSearchParams#get", () => {
-    expect(parseAdminUserListQuery({ query: ["a", "b"], status: ["blocked", "admin"], page: ["2", "9"] })).toEqual({
+    expect(parseAdminUserListQuery({ query: ["a", "b"], status: ["blocked", "admin"], practiced: ["last-7-days", "all"], page: ["2", "9"] })).toEqual({
       query: "a",
       status: "blocked",
+      practiced: "last-7-days",
       page: 2,
     });
   });
@@ -150,6 +160,32 @@ describe("admin user list helpers", () => {
         isBlocked: true,
       },
     });
+  });
+
+  it("combines the independent 7-day Practice filter with search/status and keeps it through pagination", async () => {
+    const now = new Date("2026-08-10T12:00:00.000Z");
+    countMock.mockResolvedValue(26);
+
+    const page = await getAdminUsersPage({ query: "learner", status: "blocked", practiced: "last-7-days", page: 2 }, now);
+
+    const practiceWhere = {
+      OR: [
+        { practiceSessions: { some: { createdAt: { gte: new Date("2026-08-03T12:00:00.000Z") } } } },
+        { practiceSessions: { some: { completions: { some: { completedAt: { gte: new Date("2026-08-03T12:00:00.000Z") } } } } } },
+      ],
+    };
+    expect(countMock).toHaveBeenLastCalledWith({
+      where: {
+        OR: [
+          { email: { contains: "learner", mode: "insensitive" } },
+          { name: { contains: "learner", mode: "insensitive" } },
+        ],
+        isBlocked: true,
+        AND: [practiceWhere],
+      },
+    });
+    expect(findManyMock).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 25, take: 25 }));
+    expect(page).toMatchObject({ page: 2, pageCount: 2, practiced: "last-7-days" });
   });
 
   it("does not show a previous minute, day, or month as current usage", () => {
@@ -290,6 +326,30 @@ describe("admin user list helpers", () => {
       lastActiveAt: "2026-10-23T10:30:00.000Z",
     });
     expect(byId.user_unseen).toMatchObject({ lastSignInAt: null, lastActiveAt: null });
+  });
+
+  it("computes last Practice in one batched query for the page, including later exercise completions", async () => {
+    findManyMock.mockResolvedValue([userRecord({ id: "user_1" }), userRecord({ id: "user_2" })]);
+    practiceSessionFindManyMock.mockResolvedValue([
+      {
+        userId: "user_1",
+        createdAt: new Date("2026-10-01T10:00:00.000Z"),
+        completions: [{ completedAt: new Date("2026-10-04T10:00:00.000Z") }],
+      },
+      { userId: "user_2", createdAt: new Date("2026-10-02T10:00:00.000Z"), completions: [] },
+    ]);
+
+    const page = await getAdminUsersPage({ query: "", status: "all", page: 1 });
+
+    expect(practiceSessionFindManyMock).toHaveBeenCalledTimes(1);
+    expect(practiceSessionFindManyMock).toHaveBeenCalledWith({
+      where: { userId: { in: ["user_1", "user_2"] } },
+      select: { userId: true, createdAt: true, completions: { select: { completedAt: true } } },
+    });
+    expect(page.users).toMatchObject([
+      { id: "user_1", lastPracticeAt: "2026-10-04T10:00:00.000Z" },
+      { id: "user_2", lastPracticeAt: "2026-10-02T10:00:00.000Z" },
+    ]);
   });
 
   it("keeps activatedAt (historical) distinct from hasLiveAdmission (current) for an expired timed code", async () => {

@@ -8,6 +8,7 @@ const CSV_HEADERS = [
   "Joined at",
   "Last sign-in at",
   "Last active at",
+  "Last practice at",
   "Activated at",
   "Admin",
   "Blocked",
@@ -24,11 +25,12 @@ export async function GET(request: Request) {
   if (!admin) return adminNotFoundResponse();
 
   const url = new URL(request.url);
-  const { query, status } = parseAdminUserListQuery({
+  const { query, status, practiced } = parseAdminUserListQuery({
     query: url.searchParams.get("query") ?? undefined,
     status: url.searchParams.get("status") ?? undefined,
+    practiced: url.searchParams.get("practiced") ?? undefined,
   });
-  const result = await getAdminUsersForExport({ query, status });
+  const result = await getAdminUsersForExport({ query, status, practiced });
 
   // Never emit a CSV that silently omits rows past the export cap -- a file
   // that looks complete but is missing records is worse than an explicit
@@ -50,6 +52,7 @@ export async function GET(request: Request) {
       user.createdAt,
       user.lastSignInAt ?? "",
       user.lastActiveAt ?? "",
+      user.lastPracticeAt ?? "",
       user.activatedAt ?? "",
       user.isAdmin ? "yes" : "no",
       user.isBlocked ? "yes" : "no",

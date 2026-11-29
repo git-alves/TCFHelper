@@ -184,6 +184,8 @@ export type AdminUserListItem = {
   lastSignInAt: string | null;
   // Most recent request from the learner, even within a long-lived session.
   lastActiveAt: string | null;
+  // Latest session start or exercise completion, whichever is more recent.
+  lastPracticeAt: string | null;
   // IANA zone reported by the learner's own browser (see TimezoneReporter).
   // Null until their first visit after this column shipped -- admin displays
   // must fall back to UTC rather than assume every row has one.
@@ -203,12 +205,30 @@ export type AdminUserListItem = {
   usage: AdminUserUsage;
 };
 
+export type AdminUserPracticeDetail = {
+  sessionsStarted: number;
+  sessionsCompleted: number;
+  exercisesDone: number;
+  exercisesByMethod: Record<"CORRECT" | "SELF_REVIEW" | "REVEALED", number>;
+  recentSessions: {
+    id: string;
+    createdAt: string;
+    taskType: "TASK_1" | "TASK_2" | "TASK_3";
+    targetLevel: "B2" | "C1" | "C2";
+    skillId: string;
+    exerciseCount: number;
+    exercisesDone: number;
+    completedAt: string | null;
+  }[];
+};
+
 export type AdminUserDetail = AdminUserListItem & {
   quotaOverride: AdminQuotaOverride;
   effectiveQuotaLimits: UserQuotaLimits;
+  practice: AdminUserPracticeDetail;
 };
 
-function serializeUser(record: AdminUserRecord, now: Date): AdminUserListItem {
+function serializeUser(record: AdminUserRecord, now: Date, lastPracticeAt: Date | null = null): AdminUserListItem {
   const redemption = record.redeemedAccessCodes[0];
   // resolveExpiresAt's fallback keeps this badge correct even for a legacy
   // row whose expiresAt has not been self-healed yet (see access-code.ts) --
@@ -227,6 +247,7 @@ function serializeUser(record: AdminUserRecord, now: Date): AdminUserListItem {
     createdAt: record.createdAt.toISOString(),
     lastSignInAt: record.lastSignInAt?.toISOString() ?? null,
     lastActiveAt: record.lastActiveAt?.toISOString() ?? null,
+    lastPracticeAt: lastPracticeAt?.toISOString() ?? null,
     timezone: record.timezone,
     isAdmin: record.isAdmin,
     isBlocked: record.isBlocked,
@@ -237,7 +258,12 @@ function serializeUser(record: AdminUserRecord, now: Date): AdminUserListItem {
   };
 }
 
-export function serializeAdminUserDetail(record: AdminUserRecord, now = new Date()): AdminUserDetail {
+export function serializeAdminUserDetail(
+  record: AdminUserRecord,
+  practice: AdminUserPracticeDetail,
+  now = new Date(),
+  lastPracticeAt: Date | null = null,
+): AdminUserDetail {
   const quotaOverride = serializeQuotaOverride(record.quotaOverride);
   const effectiveQuotaLimits = {
     translationRequestsPerMinute:
@@ -252,14 +278,20 @@ export function serializeAdminUserDetail(record: AdminUserRecord, now = new Date
       quotaOverride.correctionRequestsPerDay ?? DEFAULT_USER_QUOTA_LIMITS.correctionRequestsPerDay,
   };
 
-  return { ...serializeUser(record, now), quotaOverride, effectiveQuotaLimits };
+  return { ...serializeUser(record, now, lastPracticeAt), quotaOverride, effectiveQuotaLimits, practice };
 }
 
 export const ADMIN_USER_STATUS_FILTERS = ["all", "blocked", "admin", "activated", "unactivated"] as const;
 export type AdminUserStatusFilter = (typeof ADMIN_USER_STATUS_FILTERS)[number];
+export const ADMIN_USER_PRACTICE_FILTERS = ["all", "last-7-days"] as const;
+export type AdminUserPracticeFilter = (typeof ADMIN_USER_PRACTICE_FILTERS)[number];
 
 function isAdminUserStatusFilter(value: string): value is AdminUserStatusFilter {
   return (ADMIN_USER_STATUS_FILTERS as readonly string[]).includes(value);
+}
+
+function isAdminUserPracticeFilter(value: string): value is AdminUserPracticeFilter {
+  return (ADMIN_USER_PRACTICE_FILTERS as readonly string[]).includes(value);
 }
 
 // A duplicated query-string key (?status=a&status=b) arrives as a string[]
@@ -277,15 +309,18 @@ function firstParamValue(value: string | string[] | undefined): string {
 export function parseAdminUserListQuery(input: {
   query?: string | string[];
   status?: string | string[];
+  practiced?: string | string[];
   page?: string | string[];
 }) {
   const query = firstParamValue(input.query).trim().slice(0, MAX_ADMIN_USERS_SEARCH_LENGTH);
   const rawStatus = firstParamValue(input.status) || "all";
   const status: AdminUserStatusFilter = isAdminUserStatusFilter(rawStatus) ? rawStatus : "all";
+  const rawPracticed = firstParamValue(input.practiced) || "all";
+  const practiced: AdminUserPracticeFilter = isAdminUserPracticeFilter(rawPracticed) ? rawPracticed : "all";
   const rawPage = Number(firstParamValue(input.page) || "1");
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
-  return { query, status, page };
+  return { query, status, practiced, page };
 }
 
 function userSearchWhere(query: string): Prisma.UserWhereInput {
@@ -334,19 +369,60 @@ function userStatusWhere(status: AdminUserStatusFilter, now: Date): Prisma.UserW
   }
 }
 
+function userPracticeWhere(practiced: AdminUserPracticeFilter, now: Date): Prisma.UserWhereInput {
+  if (practiced === "all") return {};
+
+  const cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  return {
+    OR: [
+      { practiceSessions: { some: { createdAt: { gte: cutoff } } } },
+      { practiceSessions: { some: { completions: { some: { completedAt: { gte: cutoff } } } } } },
+    ],
+  };
+}
+
+async function getLastPracticeByUserId(userIds: string[]) {
+  if (userIds.length === 0) return new Map<string, Date>();
+
+  // This is one batched query for the visible users, not a query per table
+  // row. Both kinds of Practice activity are selected so a late completion
+  // of an older session still becomes the learner's "Last practice" value.
+  const sessions = await prisma.practiceSession.findMany({
+    where: { userId: { in: userIds } },
+    select: { userId: true, createdAt: true, completions: { select: { completedAt: true } } },
+  });
+  const latestByUserId = new Map<string, Date>();
+  const consider = (userId: string, date: Date) => {
+    const current = latestByUserId.get(userId);
+    if (!current || date > current) latestByUserId.set(userId, date);
+  };
+  for (const session of sessions) {
+    consider(session.userId, session.createdAt);
+    for (const completion of session.completions) consider(session.userId, completion.completedAt);
+  }
+  return latestByUserId;
+}
+
 export async function getAdminUsersPage(
   {
     query,
     status,
+    practiced = "all",
     page,
   }: {
     query: string;
     status: AdminUserStatusFilter;
+    practiced?: AdminUserPracticeFilter;
     page: number;
   },
   now = new Date(),
 ) {
-  const where: Prisma.UserWhereInput = { ...userSearchWhere(query), ...userStatusWhere(status, now) };
+  const practiceWhere = userPracticeWhere(practiced, now);
+  const where: Prisma.UserWhereInput = {
+    ...userSearchWhere(query),
+    ...userStatusWhere(status, now),
+    ...(practiced === "all" ? {} : { AND: [practiceWhere] }),
+  };
   const total = await prisma.user.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / ADMIN_USERS_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -358,19 +434,81 @@ export async function getAdminUsersPage(
     take: ADMIN_USERS_PAGE_SIZE,
   });
 
+  const lastPracticeByUserId = await getLastPracticeByUserId(records.map((record) => record.id));
   return {
-    users: records.map((record) => serializeUser(record, now)),
+    users: records.map((record) => serializeUser(record, now, lastPracticeByUserId.get(record.id) ?? null)),
     total,
     page: currentPage,
     pageCount,
     query,
     status,
+    practiced = "all",
+  };
+}
+
+function snapshotExerciseCount(value: unknown) {
+  return Array.isArray(value) ? value.filter((exerciseId) => typeof exerciseId === "string").length : 0;
+}
+
+async function getAdminUserPracticeDetail(userId: string): Promise<{ practice: AdminUserPracticeDetail; lastPracticeAt: Date | null }> {
+  const [sessionsStarted, sessionsCompleted, exerciseGroups, recentSessions] = await Promise.all([
+    prisma.practiceSession.count({ where: { userId } }),
+    prisma.practiceSession.count({ where: { userId, completedAt: { not: null } } }),
+    prisma.practiceExerciseCompletion.groupBy({
+      by: ["completionMethod"],
+      where: { session: { userId } },
+      _count: { _all: true },
+    }),
+    prisma.practiceSession.findMany({
+      where: { userId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 20,
+      select: {
+        id: true,
+        createdAt: true,
+        taskType: true,
+        targetLevel: true,
+        skillId: true,
+        exerciseIds: true,
+        completedAt: true,
+        _count: { select: { completions: true } },
+      },
+    }),
+  ]);
+  const exercisesByMethod = { CORRECT: 0, SELF_REVIEW: 0, REVEALED: 0 };
+  for (const group of exerciseGroups) exercisesByMethod[group.completionMethod] = group._count._all;
+  const lastPracticeAt = recentSessions.reduce<Date | null>((latest, session) => {
+    const candidate = session.completedAt && session.completedAt > session.createdAt ? session.completedAt : session.createdAt;
+    return !latest || candidate > latest ? candidate : latest;
+  }, null);
+
+  return {
+    lastPracticeAt,
+    practice: {
+      sessionsStarted,
+      sessionsCompleted,
+      exercisesDone: exercisesByMethod.CORRECT + exercisesByMethod.SELF_REVIEW + exercisesByMethod.REVEALED,
+      exercisesByMethod,
+      recentSessions: recentSessions.map((session) => ({
+        id: session.id,
+        createdAt: session.createdAt.toISOString(),
+        taskType: session.taskType,
+        targetLevel: session.targetLevel,
+        skillId: session.skillId,
+        exerciseCount: snapshotExerciseCount(session.exerciseIds),
+        exercisesDone: session._count.completions,
+        completedAt: session.completedAt?.toISOString() ?? null,
+      })),
+    },
   };
 }
 
 export async function getAdminUserDetail(userId: string) {
-  const record = await prisma.user.findUnique({ where: { id: userId }, select: ADMIN_USER_SELECT });
-  return record ? serializeAdminUserDetail(record) : null;
+  const [record, practiceDetail] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: ADMIN_USER_SELECT }),
+    getAdminUserPracticeDetail(userId),
+  ]);
+  return record ? serializeAdminUserDetail(record, practiceDetail.practice, new Date(), practiceDetail.lastPracticeAt) : null;
 }
 
 // A CSV export intentionally is not paginated -- it is "everything matching
@@ -400,13 +538,20 @@ export async function getAdminUsersForExport(
   {
     query,
     status,
+    practiced,
   }: {
     query: string;
     status: AdminUserStatusFilter;
+    practiced?: AdminUserPracticeFilter;
   },
   now = new Date(),
 ): Promise<AdminUsersExportResult> {
-  const where: Prisma.UserWhereInput = { ...userSearchWhere(query), ...userStatusWhere(status, now) };
+  const practiceWhere = userPracticeWhere(practiced, now);
+  const where: Prisma.UserWhereInput = {
+    ...userSearchWhere(query),
+    ...userStatusWhere(status, now),
+    ...(practiced === "all" ? {} : { AND: [practiceWhere] }),
+  };
   const records = await prisma.user.findMany({
     where,
     select: ADMIN_USER_SELECT,
@@ -418,5 +563,6 @@ export async function getAdminUsersForExport(
     return { truncated: true };
   }
 
-  return { truncated: false, users: records.map((record) => serializeUser(record, now)) };
+  const lastPracticeByUserId = await getLastPracticeByUserId(records.map((record) => record.id));
+  return { truncated: false, users: records.map((record) => serializeUser(record, now, lastPracticeByUserId.get(record.id) ?? null)) };
 }

@@ -21,6 +21,7 @@ function user(overrides: Partial<AdminUserListItem>): AdminUserListItem {
     createdAt: "2026-08-01T00:00:00.000Z",
     lastSignInAt: null,
     lastActiveAt: null,
+    lastPracticeAt: null,
     timezone: null,
     isAdmin: false,
     isBlocked: false,
@@ -59,6 +60,17 @@ describe("AdminUsersTable", () => {
 
     expect(markup).toContain("Not recorded yet");
     expect(markup).not.toContain("Never");
+  });
+
+  it("shows the last Practice activity in UTC or Never when no Practice record exists", () => {
+    const markup = renderUsers([
+      user({ lastPracticeAt: "2026-10-23T08:15:00.000Z", timezone: "Asia/Tokyo" }),
+      user({ id: "user_never", lastPracticeAt: null }),
+    ]);
+
+    expect(markup).toContain("Last practice (UTC)");
+    expect(markup).toContain("Oct 23, 2026, 8:15 AM");
+    expect(markup).toContain(">Never<");
   });
 
   it("shows a green Activated badge for a live admission", () => {

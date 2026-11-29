@@ -39,6 +39,7 @@ export function AdminUsersTable({ users, currentAdminId }: AdminUsersTableProps)
             <th scope="col" className="px-4 py-3 font-medium">Learner</th>
             <th scope="col" className="px-4 py-3 font-medium">Joined</th>
             <th scope="col" className="px-4 py-3 font-medium">Last sign-in (UTC)</th>
+            <th scope="col" className="px-4 py-3 font-medium">Last practice (UTC)</th>
             <th scope="col" className="px-4 py-3 font-medium">Access</th>
             <th scope="col" className="px-4 py-3 font-medium">Current usage</th>
             <th scope="col" className="px-4 py-3 font-medium"><span className="sr-only">Actions</span></th>
@@ -83,6 +84,13 @@ export function AdminUsersTable({ users, currentAdminId }: AdminUsersTableProps)
                     <p className="text-zinc-500 dark:text-zinc-400">
                       Active <time dateTime={user.lastActiveAt}>{formattedDateTimeUtc(user.lastActiveAt)}</time>
                     </p>
+                  )}
+                </td>
+                <td className="whitespace-nowrap px-4 py-4 text-xs leading-5 text-zinc-700 dark:text-zinc-300">
+                  {user.lastPracticeAt ? (
+                    <time dateTime={user.lastPracticeAt}>{formattedDateTimeUtc(user.lastPracticeAt)}</time>
+                  ) : (
+                    <span className="text-zinc-500 dark:text-zinc-400">Never</span>
                   )}
                 </td>
                 <td className="px-4 py-4">

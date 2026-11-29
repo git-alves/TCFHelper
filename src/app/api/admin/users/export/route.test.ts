@@ -18,10 +18,11 @@ vi.mock("@/lib/admin-users", () => ({
 
 const { GET } = await import("./route");
 
-function exportRequest(params?: { query?: string; status?: string }) {
+function exportRequest(params?: { query?: string; status?: string; practiced?: string }) {
   const url = new URL("http://localhost/api/admin/users/export");
   if (params?.query !== undefined) url.searchParams.set("query", params.query);
   if (params?.status !== undefined) url.searchParams.set("status", params.status);
+  if (params?.practiced !== undefined) url.searchParams.set("practiced", params.practiced);
   return new Request(url);
 }
 
@@ -32,9 +33,10 @@ beforeEach(() => {
 
   getAdminApiUserMock.mockResolvedValue({ id: "owner_1" });
   getAdminUsersForExportMock.mockResolvedValue({ truncated: false, users: [] });
-  parseAdminUserListQueryMock.mockImplementation(({ query, status }: { query?: string; status?: string }) => ({
+  parseAdminUserListQueryMock.mockImplementation(({ query, status, practiced }: { query?: string; status?: string; practiced?: string }) => ({
     query: query ?? "",
     status: status ?? "all",
+    practiced: practiced ?? "all",
   }));
 });
 
@@ -48,10 +50,10 @@ describe("GET /api/admin/users/export", () => {
     expect(getAdminUsersForExportMock).not.toHaveBeenCalled();
   });
 
-  it("passes the search query and status filter through", async () => {
-    await GET(exportRequest({ query: "diogo", status: "blocked" }));
+  it("passes the search, status, and Practice filters through", async () => {
+    await GET(exportRequest({ query: "diogo", status: "blocked", practiced: "last-7-days" }));
 
-    expect(getAdminUsersForExportMock).toHaveBeenCalledWith({ query: "diogo", status: "blocked" });
+    expect(getAdminUsersForExportMock).toHaveBeenCalledWith({ query: "diogo", status: "blocked", practiced: "last-7-days" });
   });
 
   it("returns a downloadable CSV with the expected headers and usage figures", async () => {
@@ -65,6 +67,7 @@ describe("GET /api/admin/users/export", () => {
           createdAt: "2026-08-01T00:00:00.000Z",
           lastSignInAt: "2026-10-22T09:00:00.000Z",
           lastActiveAt: null,
+          lastPracticeAt: "2026-10-23T10:30:00.000Z",
           isAdmin: false,
           isBlocked: true,
           activatedAt: "2026-08-02T00:00:00.000Z",
@@ -85,9 +88,9 @@ describe("GET /api/admin/users/export", () => {
     expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="users.csv"');
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(body).toContain(
-      "Email,Name,Joined at,Last sign-in at,Last active at,Activated at,Admin,Blocked,Translation chars (month),Example generations (day),Corrections (day),Failed corrections (day)\r\n",
+      "Email,Name,Joined at,Last sign-in at,Last active at,Last practice at,Activated at,Admin,Blocked,Translation chars (month),Example generations (day),Corrections (day),Failed corrections (day)\r\n",
     );
-    expect(body).toContain('learner@example.com,"Learner, One",2026-08-01T00:00:00.000Z,2026-10-22T09:00:00.000Z,,2026-08-02T00:00:00.000Z');
+    expect(body).toContain('learner@example.com,"Learner, One",2026-08-01T00:00:00.000Z,2026-10-22T09:00:00.000Z,,2026-10-23T10:30:00.000Z,2026-08-02T00:00:00.000Z');
     expect(body).toContain("no,yes,4200,3,1,2\r\n");
   });
 
