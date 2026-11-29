@@ -39,6 +39,10 @@ function taskLabel(taskType: "TASK_1" | "TASK_2" | "TASK_3") {
   return taskType.replace("TASK_", "T");
 }
 
+function skillLabel(skillId: string) {
+  return skillId === "sectioned" ? "Full exercise" : skillId;
+}
+
 export function AdminUserDetail({ user, currentAdminId }: AdminUserDetailProps) {
   const isCurrentAdmin = user.id === currentAdminId;
   return (
@@ -77,6 +81,7 @@ export function AdminUserDetail({ user, currentAdminId }: AdminUserDetailProps) 
             ? `Last signed in ${dateTime(user.lastSignInAt, user.timezone)}.`
             : "Last sign-in not recorded yet."}
           {user.lastActiveAt ? ` Last active ${dateTime(user.lastActiveAt, user.timezone)}.` : ""}
+          {user.lastPracticeAt ? ` Last practice ${dateTime(user.lastPracticeAt, user.timezone)}.` : ""}
         </p>
       </div>
 
@@ -160,7 +165,7 @@ export function AdminUserDetail({ user, currentAdminId }: AdminUserDetailProps) 
                         <td className="whitespace-nowrap px-4 py-3">{dateTime(session.createdAt, user.timezone)}</td>
                         <td className="px-4 py-3">{taskLabel(session.taskType)}</td>
                         <td className="px-4 py-3">{session.targetLevel}</td>
-                        <td className="px-4 py-3">{session.skillId}</td>
+                        <td className="px-4 py-3">{skillLabel(session.skillId)}</td>
                         <td className="px-4 py-3">{count(session.exercisesDone)} / {count(session.exerciseCount)}</td>
                         <td className="px-4 py-3">{session.completedAt ? "Completed" : "In progress"}</td>
                       </tr>

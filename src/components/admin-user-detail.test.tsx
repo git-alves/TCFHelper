@@ -106,12 +106,13 @@ describe("AdminUserDetail", () => {
 
     const unknown = renderToStaticMarkup(
       createElement(AdminUserDetail, {
-        user: { ...baseUser, lastSignInAt: null, lastActiveAt: null },
+        user: { ...baseUser, lastSignInAt: null, lastActiveAt: null, lastPracticeAt: null },
         currentAdminId: "owner_1",
       }),
     );
     expect(unknown).toContain("Last sign-in not recorded yet.");
     expect(unknown).not.toContain("Last active");
+    expect(unknown).not.toContain("Last practice");
   });
 
   it("shows Practice totals, methods, and recent sessions in the learner's timezone", () => {
@@ -128,10 +129,11 @@ describe("AdminUserDetail", () => {
     expect(markup).toContain("Answer revealed");
     expect(markup).toContain("T2");
     expect(markup).toContain("C1");
-    expect(markup).toContain("sectioned");
+    expect(markup).toContain("Full exercise");
     expect(markup).toContain("2 / 3");
     expect(markup).toContain("In progress");
     expect(markup).toContain("Oct 23, 2026, 7:30 AM");
+    expect(markup).toContain("Last practice Oct 23, 2026");
   });
 
   it("shows an empty Practice state when the learner has no sessions", () => {
