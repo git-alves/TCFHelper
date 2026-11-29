@@ -504,11 +504,14 @@ async function getAdminUserPracticeDetail(userId: string): Promise<{ practice: A
 }
 
 export async function getAdminUserDetail(userId: string) {
-  const [record, practiceDetail] = await Promise.all([
+  const [record, practiceDetail, lastPracticeByUserId] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: ADMIN_USER_SELECT }),
     getAdminUserPracticeDetail(userId),
+    getLastPracticeByUserId([userId]),
   ]);
-  return record ? serializeAdminUserDetail(record, practiceDetail.practice, new Date(), practiceDetail.lastPracticeAt) : null;
+  return record
+    ? serializeAdminUserDetail(record, practiceDetail.practice, new Date(), lastPracticeByUserId.get(userId) ?? null)
+    : null;
 }
 
 // A CSV export intentionally is not paginated -- it is "everything matching

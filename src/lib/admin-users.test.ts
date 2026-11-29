@@ -26,6 +26,7 @@ vi.mock("@/lib/prisma", () => ({
 const {
   getAdminUsersPage,
   getAdminUsersForExport,
+  getAdminUserDetail,
   getCurrentAdminUsage,
   parseAdminUserListQuery,
   serializeQuotaOverride,
@@ -84,11 +85,13 @@ describe("admin user list helpers", () => {
     expect(parseAdminUserListQuery({ query: "  learner@example.com  ", status: "blocked", page: "3" })).toEqual({
       query: "learner@example.com",
       status: "blocked",
+      practiced: "all",
       page: 3,
     });
     expect(parseAdminUserListQuery({ query: undefined, status: "not-a-status", page: "-7" })).toEqual({
       query: "",
       status: "all",
+      practiced: "all",
       page: 1,
     });
   });
@@ -350,6 +353,53 @@ describe("admin user list helpers", () => {
       { id: "user_1", lastPracticeAt: "2026-10-04T10:00:00.000Z" },
       { id: "user_2", lastPracticeAt: "2026-10-02T10:00:00.000Z" },
     ]);
+  });
+
+  it("aggregates a learner's Practice totals and limits the session history to twenty rows", async () => {
+    findUniqueMock.mockResolvedValue(userRecord({ id: "user_1" }));
+    practiceSessionCountMock.mockResolvedValueOnce(4).mockResolvedValueOnce(3);
+    completionGroupByMock.mockResolvedValue([
+      { completionMethod: "CORRECT", _count: { _all: 1 } },
+      { completionMethod: "SELF_REVIEW", _count: { _all: 2 } },
+      { completionMethod: "REVEALED", _count: { _all: 3 } },
+    ]);
+    practiceSessionFindManyMock.mockImplementation(async (args: { orderBy?: unknown }) => {
+      if (!args.orderBy) return [{ userId: "user_1", createdAt: new Date("2026-10-05T10:00:00.000Z"), completions: [] }];
+      return [{
+        id: "session_1",
+        createdAt: new Date("2026-10-04T10:00:00.000Z"),
+        taskType: "TASK_2",
+        targetLevel: "C1",
+        skillId: "sectioned",
+        exerciseIds: ["exercise_1", "exercise_2"],
+        completedAt: new Date("2026-10-04T11:00:00.000Z"),
+        _count: { completions: 2 },
+      }];
+    });
+
+    const detail = await getAdminUserDetail("user_1");
+
+    expect(practiceSessionFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: "user_1" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 20,
+    }));
+    expect(detail?.practice).toEqual({
+      sessionsStarted: 4,
+      sessionsCompleted: 3,
+      exercisesDone: 6,
+      exercisesByMethod: { CORRECT: 1, SELF_REVIEW: 2, REVEALED: 3 },
+      recentSessions: [{
+        id: "session_1",
+        createdAt: "2026-10-04T10:00:00.000Z",
+        taskType: "TASK_2",
+        targetLevel: "C1",
+        skillId: "sectioned",
+        exerciseCount: 2,
+        exercisesDone: 2,
+        completedAt: "2026-10-04T11:00:00.000Z",
+      }],
+    });
   });
 
   it("keeps activatedAt (historical) distinct from hasLiveAdmission (current) for an expired timed code", async () => {

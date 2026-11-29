@@ -35,6 +35,10 @@ function dateTime(value: string, timeZone: string | null) {
   }).format(new Date(value));
 }
 
+function taskLabel(taskType: "TASK_1" | "TASK_2" | "TASK_3") {
+  return taskType.replace("TASK_", "T");
+}
+
 export function AdminUserDetail({ user, currentAdminId }: AdminUserDetailProps) {
   const isCurrentAdmin = user.id === currentAdminId;
   return (
@@ -102,6 +106,71 @@ export function AdminUserDetail({ user, currentAdminId }: AdminUserDetailProps) 
             </p>
           </div>
         </div>
+      </section>
+
+      <section aria-labelledby="practice-heading">
+        <div className="mb-3">
+          <h2 id="practice-heading" className="text-base font-semibold">Practice</h2>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Practice sessions and resolved exercises recorded for this learner.</p>
+        </div>
+        {user.practice.sessionsStarted === 0 ? (
+          <div className="rounded-xl border border-dashed border-black/[.2] p-6 text-sm text-zinc-600 dark:border-white/[.25] dark:text-zinc-400">
+            This learner has not practiced yet.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-5">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-black/[.1] p-4 dark:border-white/[.15]">
+                <p className="text-sm font-medium">Sessions</p>
+                <p className="mt-2 text-2xl font-semibold">{count(user.practice.sessionsStarted)}</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">started · {count(user.practice.sessionsCompleted)} completed</p>
+              </div>
+              <div className="rounded-xl border border-black/[.1] p-4 dark:border-white/[.15]">
+                <p className="text-sm font-medium">Exercises done</p>
+                <p className="mt-2 text-2xl font-semibold">{count(user.practice.exercisesDone)}</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">across all practice sessions</p>
+              </div>
+              <div className="rounded-xl border border-black/[.1] p-4 dark:border-white/[.15]">
+                <p className="text-sm font-medium">How exercises were completed</p>
+                <dl className="mt-2 space-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+                  <div className="flex justify-between gap-3"><dt>Correct on own</dt><dd>{count(user.practice.exercisesByMethod.CORRECT)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt>Self-reviewed</dt><dd>{count(user.practice.exercisesByMethod.SELF_REVIEW)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt>Answer revealed</dt><dd>{count(user.practice.exercisesByMethod.REVEALED)}</dd></div>
+                </dl>
+              </div>
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold">Recent sessions</h3>
+              <div className="mt-3 overflow-x-auto rounded-xl border border-black/[.1] dark:border-white/[.15]">
+                <table className="min-w-[760px] w-full border-collapse text-left text-sm">
+                  <caption className="sr-only">Twenty most recent practice sessions</caption>
+                  <thead className="border-b border-black/[.1] bg-black/[.025] text-xs uppercase tracking-wide text-zinc-600 dark:border-white/[.15] dark:bg-white/[.04] dark:text-zinc-400">
+                    <tr>
+                      <th scope="col" className="px-4 py-3 font-medium">Started</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Task</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Level</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Skill</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Exercises</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[.08] dark:divide-white/[.12]">
+                    {user.practice.recentSessions.map((session) => (
+                      <tr key={session.id}>
+                        <td className="whitespace-nowrap px-4 py-3">{dateTime(session.createdAt, user.timezone)}</td>
+                        <td className="px-4 py-3">{taskLabel(session.taskType)}</td>
+                        <td className="px-4 py-3">{session.targetLevel}</td>
+                        <td className="px-4 py-3">{session.skillId}</td>
+                        <td className="px-4 py-3">{count(session.exercisesDone)} / {count(session.exerciseCount)}</td>
+                        <td className="px-4 py-3">{session.completedAt ? "Completed" : "In progress"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       <AdminQuotaOverrideForm

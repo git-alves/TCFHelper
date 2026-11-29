@@ -14,6 +14,7 @@ const baseUser = {
   createdAt: "2026-08-10T12:00:00.000Z",
   lastSignInAt: "2026-10-22T09:00:00.000Z",
   lastActiveAt: "2026-10-23T10:30:00.000Z",
+  lastPracticeAt: "2026-10-23T10:30:00.000Z",
   timezone: null,
   isAdmin: false,
   isBlocked: false,
@@ -41,6 +42,24 @@ const baseUser = {
     translationCharactersPerMonth: 100_000,
     exampleGenerationsPerDay: 4,
     correctionRequestsPerDay: 10,
+  },
+  practice: {
+    sessionsStarted: 2,
+    sessionsCompleted: 1,
+    exercisesDone: 3,
+    exercisesByMethod: { CORRECT: 1, SELF_REVIEW: 1, REVEALED: 1 },
+    recentSessions: [
+      {
+        id: "session_1",
+        createdAt: "2026-10-23T10:30:00.000Z",
+        taskType: "TASK_2" as const,
+        targetLevel: "C1" as const,
+        skillId: "sectioned",
+        exerciseCount: 3,
+        exercisesDone: 2,
+        completedAt: null,
+      },
+    ],
   },
 };
 
@@ -93,6 +112,38 @@ describe("AdminUserDetail", () => {
     );
     expect(unknown).toContain("Last sign-in not recorded yet.");
     expect(unknown).not.toContain("Last active");
+  });
+
+  it("shows Practice totals, methods, and recent sessions in the learner's timezone", () => {
+    const markup = renderToStaticMarkup(
+      createElement(AdminUserDetail, {
+        user: { ...baseUser, timezone: "America/Sao_Paulo" },
+        currentAdminId: "owner_1",
+      }),
+    );
+
+    expect(markup).toContain("Practice");
+    expect(markup).toContain("Correct on own");
+    expect(markup).toContain("Self-reviewed");
+    expect(markup).toContain("Answer revealed");
+    expect(markup).toContain("T2");
+    expect(markup).toContain("C1");
+    expect(markup).toContain("sectioned");
+    expect(markup).toContain("2 / 3");
+    expect(markup).toContain("In progress");
+    expect(markup).toContain("Oct 23, 2026, 7:30 AM");
+  });
+
+  it("shows an empty Practice state when the learner has no sessions", () => {
+    const markup = renderToStaticMarkup(
+      createElement(AdminUserDetail, {
+        user: { ...baseUser, practice: { ...baseUser.practice, sessionsStarted: 0, recentSessions: [] } },
+        currentAdminId: "owner_1",
+      }),
+    );
+
+    expect(markup).toContain("This learner has not practiced yet.");
+    expect(markup).not.toContain("Recent sessions");
   });
 
   it("removes the self-block action for the owner account", () => {
