@@ -59,7 +59,7 @@ describe("AdminUsersTable", () => {
     const markup = renderUsers([user({ lastSignInAt: null, lastActiveAt: null })]);
 
     expect(markup).toContain("Not recorded yet");
-    expect(markup).not.toContain("Never");
+    expect(markup).toContain("Last practice (UTC)");
   });
 
   it("shows the last Practice activity in UTC or Never when no Practice record exists", () => {

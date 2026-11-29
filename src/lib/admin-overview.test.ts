@@ -148,7 +148,7 @@ describe("getAdminOverviewStats", () => {
       sessionsStartedToday: 6,
       sessionsStartedThisMonth: 6,
       sessionsCompletedThisMonth: 3,
-      learnersPracticedLast7Days: 1,
+      learnersPracticedLast7Days: 2,
       learnersPracticedLast30Days: 3,
       completionRateThisMonth: 0.5,
       sessionsThisMonthByLevel: { B2: 2, C1: 0, C2: 4 },

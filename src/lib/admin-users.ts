@@ -442,7 +442,7 @@ export async function getAdminUsersPage(
     pageCount,
     query,
     status,
-    practiced = "all",
+    practiced,
   };
 }
 
@@ -541,7 +541,7 @@ export async function getAdminUsersForExport(
   {
     query,
     status,
-    practiced,
+    practiced = "all",
   }: {
     query: string;
     status: AdminUserStatusFilter;
