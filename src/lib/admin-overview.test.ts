@@ -8,6 +8,9 @@ const {
   translationAggregateMock,
   exampleAggregateMock,
   correctionAggregateMock,
+  practiceSessionCountMock,
+  practiceSessionFindManyMock,
+  practiceSessionGroupByMock,
   getRecentAdminEventsMock,
 } = vi.hoisted(() => ({
   userCountMock: vi.fn(),
@@ -16,6 +19,9 @@ const {
   translationAggregateMock: vi.fn(),
   exampleAggregateMock: vi.fn(),
   correctionAggregateMock: vi.fn(),
+  practiceSessionCountMock: vi.fn(),
+  practiceSessionFindManyMock: vi.fn(),
+  practiceSessionGroupByMock: vi.fn(),
   getRecentAdminEventsMock: vi.fn(),
 }));
 
@@ -27,6 +33,11 @@ vi.mock("@/lib/prisma", () => ({
     translationQuota: { aggregate: translationAggregateMock },
     exampleGenerationQuota: { aggregate: exampleAggregateMock },
     correctionUsage: { aggregate: correctionAggregateMock },
+    practiceSession: {
+      count: practiceSessionCountMock,
+      findMany: practiceSessionFindManyMock,
+      groupBy: practiceSessionGroupByMock,
+    },
   },
 }));
 vi.mock("@/lib/admin-event-log", () => ({
@@ -44,9 +55,33 @@ beforeEach(() => {
   translationAggregateMock.mockReset();
   exampleAggregateMock.mockReset();
   correctionAggregateMock.mockReset();
+  practiceSessionCountMock.mockReset();
+  practiceSessionFindManyMock.mockReset();
+  practiceSessionGroupByMock.mockReset();
   getRecentAdminEventsMock.mockReset();
   userFindManyMock.mockResolvedValue([]);
   getRecentAdminEventsMock.mockResolvedValue([]);
+  practiceSessionCountMock.mockImplementation(async (args: { where: { createdAt?: unknown; completedAt?: unknown } }) => {
+    if (args.where.completedAt) return 3;
+    if (args.where.createdAt) return 6;
+    return 0;
+  });
+  practiceSessionFindManyMock.mockImplementation(async (args: { where: { OR: [{ createdAt: { gte: Date } }] } }) =>
+    args.where.OR[0].createdAt.gte.getTime() === new Date("2026-08-03T12:00:00.000Z").getTime()
+      ? [{ userId: "learner_1" }, { userId: "learner_2" }]
+      : [{ userId: "learner_1" }, { userId: "learner_2" }, { userId: "learner_3" }],
+  );
+  practiceSessionGroupByMock.mockImplementation(async (args: { by: string[] }) =>
+    args.by[0] === "targetLevel"
+      ? [
+          { targetLevel: "B2", _count: { _all: 2 } },
+          { targetLevel: "C2", _count: { _all: 4 } },
+        ]
+      : [
+          { taskType: "TASK_1", _count: { _all: 1 } },
+          { taskType: "TASK_3", _count: { _all: 5 } },
+        ],
+  );
 
   userCountMock.mockImplementation(
     async (args?: {
@@ -97,6 +132,54 @@ describe("getAdminOverviewStats", () => {
       failedToday: 4,
       failedThisMonth: 11,
     });
+    expect(stats.practice).toEqual({
+      sessionsStartedToday: 6,
+      sessionsStartedThisMonth: 6,
+      sessionsCompletedThisMonth: 3,
+      learnersPracticedLast7Days: 2,
+      learnersPracticedLast30Days: 3,
+      completionRateThisMonth: 0.5,
+      sessionsThisMonthByLevel: { B2: 2, C1: 0, C2: 4 },
+      sessionsThisMonthByTaskType: { TASK_1: 1, TASK_2: 0, TASK_3: 5 },
+    });
+  });
+
+  it("returns a null completion rate rather than dividing by zero when no sessions started this month", async () => {
+    practiceSessionCountMock.mockImplementation(async (args: { where: { createdAt?: unknown; completedAt?: unknown } }) =>
+      args.where.completedAt ? 2 : 0,
+    );
+
+    const stats = await getAdminOverviewStats(NOW);
+
+    expect(stats.practice.completionRateThisMonth).toBeNull();
+  });
+
+  it("counts learners via distinct bounded Practice activity queries", async () => {
+    await getAdminOverviewStats(NOW);
+
+    expect(practiceSessionFindManyMock).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { createdAt: { gte: new Date("2026-08-03T12:00:00.000Z") } },
+          { completions: { some: { completedAt: { gte: new Date("2026-08-03T12:00:00.000Z") } } } },
+        ],
+      },
+      distinct: ["userId"],
+      select: { userId: true },
+    });
+  });
+
+  it("keeps the completion rate at or below 100% when an older session completes this month", async () => {
+    practiceSessionCountMock.mockImplementation(async (args: { where: { createdAt?: unknown; completedAt?: unknown } }) => {
+      if (args.where.createdAt && args.where.completedAt) return 2;
+      if (args.where.completedAt) return 8;
+      return 4;
+    });
+
+    const stats = await getAdminOverviewStats(NOW);
+
+    expect(stats.practice.sessionsCompletedThisMonth).toBe(8);
+    expect(stats.practice.completionRateThisMonth).toBe(0.5);
   });
 
   it("lists the most recent signups newest-first, each with its own reported timezone", async () => {

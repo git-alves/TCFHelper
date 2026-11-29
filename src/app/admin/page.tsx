@@ -14,7 +14,7 @@ function UsageCard({
 }: {
   title: string;
   window: string;
-  rows: { label: string; value: number }[];
+  rows: { label: string; value: number | string }[];
 }) {
   return (
     <div className="rounded-xl border border-black/[.1] p-4 dark:border-white/[.15]">
@@ -26,7 +26,7 @@ function UsageCard({
         {rows.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-3">
             <dt className="text-sm text-zinc-600 dark:text-zinc-400">{row.label}</dt>
-            <dd className="text-lg font-semibold tracking-tight">{row.value.toLocaleString("en-US")}</dd>
+            <dd className="text-lg font-semibold tracking-tight">{typeof row.value === "number" ? row.value.toLocaleString("en-US") : row.value}</dd>
           </div>
         ))}
       </dl>
@@ -118,6 +118,47 @@ export default async function AdminOverviewPage() {
               { label: "Active users today", value: stats.usage.corrections.activeUsersToday },
               { label: "Failed today (refunded)", value: stats.usage.corrections.failedToday },
               { label: "Failed this month (refunded)", value: stats.usage.corrections.failedThisMonth },
+            ]}
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby="practice-heading" className="flex flex-col gap-3">
+        <h2 id="practice-heading" className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+          Practice
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <UsageCard
+            title="Sessions"
+            window="Today / this month"
+            rows={[
+              { label: "Started today", value: stats.practice.sessionsStartedToday },
+              { label: "Started this month", value: stats.practice.sessionsStartedThisMonth },
+              { label: "Completed this month", value: stats.practice.sessionsCompletedThisMonth },
+              {
+                label: "Completion rate this month",
+                value: stats.practice.completionRateThisMonth === null ? "—" : `${Math.round(stats.practice.completionRateThisMonth * 100)}%`,
+              },
+            ]}
+          />
+          <UsageCard
+            title="Learners"
+            window="Recent activity"
+            rows={[
+              { label: "Practiced in last 7 days", value: stats.practice.learnersPracticedLast7Days },
+              { label: "Practiced in last 30 days", value: stats.practice.learnersPracticedLast30Days },
+            ]}
+          />
+          <UsageCard
+            title="Sessions by level and task"
+            window="This month"
+            rows={[
+              { label: "B2", value: stats.practice.sessionsThisMonthByLevel.B2 },
+              { label: "C1", value: stats.practice.sessionsThisMonthByLevel.C1 },
+              { label: "C2", value: stats.practice.sessionsThisMonthByLevel.C2 },
+              { label: "T1", value: stats.practice.sessionsThisMonthByTaskType.TASK_1 },
+              { label: "T2", value: stats.practice.sessionsThisMonthByTaskType.TASK_2 },
+              { label: "T3", value: stats.practice.sessionsThisMonthByTaskType.TASK_3 },
             ]}
           />
         </div>
