@@ -47,6 +47,16 @@ export type AdminOverviewStats = {
       failedThisMonth: number;
     };
   };
+  practice: {
+    sessionsStartedToday: number;
+    sessionsStartedThisMonth: number;
+    sessionsCompletedThisMonth: number;
+    learnersPracticedLast7Days: number;
+    learnersPracticedLast30Days: number;
+    completionRateThisMonth: number | null;
+    sessionsThisMonthByLevel: Record<"B2" | "C1" | "C2", number>;
+    sessionsThisMonthByTaskType: Record<"TASK_1" | "TASK_2" | "TASK_3", number>;
+  };
 };
 
 const RECENT_SIGNUPS_LIMIT = 8;
@@ -110,6 +120,8 @@ export async function getGeminiRequestsToday(now = new Date()): Promise<GeminiRe
 export async function getAdminOverviewStats(now = new Date()): Promise<AdminOverviewStats> {
   const currentDayStart = startOfUtcDay(now);
   const currentMonthStart = startOfUtcMonth(now);
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
   const [
     totalUsers,
@@ -125,6 +137,12 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
     correctionFailedDayAgg,
     recentSignupRecords,
     recentActivity,
+    practiceSessionsStartedToday,
+    practiceSessionsStartedThisMonth,
+    practiceSessionsCompletedThisMonth,
+    practiceActivity,
+    practiceSessionsByLevel,
+    practiceSessionsByTaskType,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { isBlocked: true } }),
@@ -178,7 +196,57 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
       select: { id: true, email: true, name: true, createdAt: true, timezone: true },
     }),
     getRecentAdminEvents(),
+    prisma.practiceSession.count({ where: { createdAt: { gte: currentDayStart } } }),
+    prisma.practiceSession.count({ where: { createdAt: { gte: currentMonthStart } } }),
+    prisma.practiceSession.count({ where: { completedAt: { gte: currentMonthStart } } }),
+    // A learner practiced when either kind of durable Practice activity occurred.
+    // This one bounded query deliberately covers completions of an older session
+    // too, rather than mistaking the session's creation time for its activity.
+    prisma.practiceSession.findMany({
+      where: {
+        OR: [
+          { createdAt: { gte: thirtyDaysAgo } },
+          { completions: { some: { completedAt: { gte: thirtyDaysAgo } } } },
+        ],
+      },
+      select: {
+        userId: true,
+        createdAt: true,
+        completions: { where: { completedAt: { gte: thirtyDaysAgo } }, select: { completedAt: true } },
+      },
+    }),
+    prisma.practiceSession.groupBy({
+      by: ["targetLevel"],
+      where: { createdAt: { gte: currentMonthStart } },
+      _count: { _all: true },
+    }),
+    prisma.practiceSession.groupBy({
+      by: ["taskType"],
+      where: { createdAt: { gte: currentMonthStart } },
+      _count: { _all: true },
+    }),
   ]);
+
+  const learnersPracticedSince = (cutoff: Date) => {
+    const learnerIds = new Set<string>();
+    for (const session of practiceActivity) {
+      if (
+        session.createdAt >= cutoff ||
+        session.completions.some((completion) => completion.completedAt >= cutoff)
+      ) {
+        learnerIds.add(session.userId);
+      }
+    }
+    return learnerIds.size;
+  };
+  const sessionsThisMonthByLevel = { B2: 0, C1: 0, C2: 0 };
+  for (const group of practiceSessionsByLevel) {
+    sessionsThisMonthByLevel[group.targetLevel] = group._count._all;
+  }
+  const sessionsThisMonthByTaskType = { TASK_1: 0, TASK_2: 0, TASK_3: 0 };
+  for (const group of practiceSessionsByTaskType) {
+    sessionsThisMonthByTaskType[group.taskType] = group._count._all;
+  }
 
   return {
     users: {
@@ -216,6 +284,19 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
         failedToday: correctionFailedDayAgg._sum.dailyFailedCount ?? 0,
         failedThisMonth: correctionMonthAgg._sum.monthlyFailedCount ?? 0,
       },
+    },
+    practice: {
+      sessionsStartedToday: practiceSessionsStartedToday,
+      sessionsStartedThisMonth: practiceSessionsStartedThisMonth,
+      sessionsCompletedThisMonth: practiceSessionsCompletedThisMonth,
+      learnersPracticedLast7Days: learnersPracticedSince(sevenDaysAgo),
+      learnersPracticedLast30Days: learnersPracticedSince(thirtyDaysAgo),
+      completionRateThisMonth:
+        practiceSessionsStartedThisMonth === 0
+          ? null
+          : practiceSessionsCompletedThisMonth / practiceSessionsStartedThisMonth,
+      sessionsThisMonthByLevel,
+      sessionsThisMonthByTaskType,
     },
   };
 }
