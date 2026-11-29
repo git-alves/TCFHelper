@@ -65,19 +65,6 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
             Search learner accounts, check their live quota windows, and open a profile to manage access or limits.
           </p>
         </div>
-        <div>
-          <label htmlFor="user-practice" className="block text-sm font-medium">Practice activity</label>
-          <select
-            id="user-practice"
-            name="practiced"
-            defaultValue={usersPage.practiced}
-            className="mt-2 rounded-lg border border-black/[.15] bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-violet-500 focus:ring-2 focus:ring-violet-500/25 dark:border-white/[.2]"
-          >
-            {Object.entries(PRACTICE_FILTER_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </div>
       </div>
 
       <form action="/admin/users" method="get" className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -104,6 +91,19 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
               <option key={value} value={value}>
                 {label}
               </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="user-practice" className="block text-sm font-medium">Practice activity</label>
+          <select
+            id="user-practice"
+            name="practiced"
+            defaultValue={usersPage.practiced}
+            className="mt-2 rounded-lg border border-black/[.15] bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-violet-500 focus:ring-2 focus:ring-violet-500/25 dark:border-white/[.2]"
+          >
+            {Object.entries(PRACTICE_FILTER_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
             ))}
           </select>
         </div>
