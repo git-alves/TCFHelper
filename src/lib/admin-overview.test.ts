@@ -66,23 +66,11 @@ beforeEach(() => {
     if (args.where.createdAt) return 6;
     return 0;
   });
-  practiceSessionFindManyMock.mockResolvedValue([
-    {
-      userId: "learner_1",
-      createdAt: new Date("2026-08-10T08:00:00.000Z"),
-      completions: [],
-    },
-    {
-      userId: "learner_2",
-      createdAt: new Date("2026-07-01T08:00:00.000Z"),
-      completions: [{ completedAt: new Date("2026-08-05T08:00:00.000Z") }],
-    },
-    {
-      userId: "learner_3",
-      createdAt: new Date("2026-07-20T08:00:00.000Z"),
-      completions: [],
-    },
-  ]);
+  practiceSessionFindManyMock.mockImplementation(async (args: { where: { OR: [{ createdAt: { gte: Date } }] } }) =>
+    args.where.OR[0].createdAt.gte.getTime() === new Date("2026-08-03T12:00:00.000Z").getTime()
+      ? [{ userId: "learner_1" }, { userId: "learner_2" }]
+      : [{ userId: "learner_1" }, { userId: "learner_2" }, { userId: "learner_3" }],
+  );
   practiceSessionGroupByMock.mockImplementation(async (args: { by: string[] }) =>
     args.by[0] === "targetLevel"
       ? [
@@ -166,22 +154,32 @@ describe("getAdminOverviewStats", () => {
     expect(stats.practice.completionRateThisMonth).toBeNull();
   });
 
-  it("counts completion-only activity for the recent-practice learners", async () => {
+  it("counts learners via distinct bounded Practice activity queries", async () => {
     await getAdminOverviewStats(NOW);
 
     expect(practiceSessionFindManyMock).toHaveBeenCalledWith({
       where: {
         OR: [
-          { createdAt: { gte: new Date("2026-07-11T12:00:00.000Z") } },
-          { completions: { some: { completedAt: { gte: new Date("2026-07-11T12:00:00.000Z") } } } },
+          { createdAt: { gte: new Date("2026-08-03T12:00:00.000Z") } },
+          { completions: { some: { completedAt: { gte: new Date("2026-08-03T12:00:00.000Z") } } } },
         ],
       },
-      select: {
-        userId: true,
-        createdAt: true,
-        completions: { where: { completedAt: { gte: new Date("2026-07-11T12:00:00.000Z") } }, select: { completedAt: true } },
-      },
+      distinct: ["userId"],
+      select: { userId: true },
     });
+  });
+
+  it("keeps the completion rate at or below 100% when an older session completes this month", async () => {
+    practiceSessionCountMock.mockImplementation(async (args: { where: { createdAt?: unknown; completedAt?: unknown } }) => {
+      if (args.where.createdAt && args.where.completedAt) return 2;
+      if (args.where.completedAt) return 8;
+      return 4;
+    });
+
+    const stats = await getAdminOverviewStats(NOW);
+
+    expect(stats.practice.sessionsCompletedThisMonth).toBe(8);
+    expect(stats.practice.completionRateThisMonth).toBe(0.5);
   });
 
   it("lists the most recent signups newest-first, each with its own reported timezone", async () => {

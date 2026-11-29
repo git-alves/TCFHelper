@@ -69,6 +69,15 @@ function startOfUtcMonth(date: Date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
+function practiceActivityWhere(cutoff: Date) {
+  return {
+    OR: [
+      { createdAt: { gte: cutoff } },
+      { completions: { some: { completedAt: { gte: cutoff } } } },
+    ],
+  };
+}
+
 export interface GeminiRequestsToday {
   correctionRequestsToday: number;
   exampleRequestsToday: number;
@@ -140,7 +149,9 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
     practiceSessionsStartedToday,
     practiceSessionsStartedThisMonth,
     practiceSessionsCompletedThisMonth,
-    practiceActivity,
+    practiceSessionsCompletedFromThisMonth,
+    learnersPracticedLast7Days,
+    learnersPracticedLast30Days,
     practiceSessionsByLevel,
     practiceSessionsByTaskType,
   ] = await Promise.all([
@@ -199,21 +210,16 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
     prisma.practiceSession.count({ where: { createdAt: { gte: currentDayStart } } }),
     prisma.practiceSession.count({ where: { createdAt: { gte: currentMonthStart } } }),
     prisma.practiceSession.count({ where: { completedAt: { gte: currentMonthStart } } }),
-    // A learner practiced when either kind of durable Practice activity occurred.
-    // This one bounded query deliberately covers completions of an older session
-    // too, rather than mistaking the session's creation time for its activity.
+    prisma.practiceSession.count({ where: { createdAt: { gte: currentMonthStart }, completedAt: { not: null } } }),
     prisma.practiceSession.findMany({
-      where: {
-        OR: [
-          { createdAt: { gte: thirtyDaysAgo } },
-          { completions: { some: { completedAt: { gte: thirtyDaysAgo } } } },
-        ],
-      },
-      select: {
-        userId: true,
-        createdAt: true,
-        completions: { where: { completedAt: { gte: thirtyDaysAgo } }, select: { completedAt: true } },
-      },
+      where: practiceActivityWhere(sevenDaysAgo),
+      distinct: ["userId"],
+      select: { userId: true },
+    }),
+    prisma.practiceSession.findMany({
+      where: practiceActivityWhere(thirtyDaysAgo),
+      distinct: ["userId"],
+      select: { userId: true },
     }),
     prisma.practiceSession.groupBy({
       by: ["targetLevel"],
@@ -227,18 +233,6 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
     }),
   ]);
 
-  const learnersPracticedSince = (cutoff: Date) => {
-    const learnerIds = new Set<string>();
-    for (const session of practiceActivity) {
-      if (
-        session.createdAt >= cutoff ||
-        session.completions.some((completion) => completion.completedAt >= cutoff)
-      ) {
-        learnerIds.add(session.userId);
-      }
-    }
-    return learnerIds.size;
-  };
   const sessionsThisMonthByLevel = { B2: 0, C1: 0, C2: 0 };
   for (const group of practiceSessionsByLevel) {
     sessionsThisMonthByLevel[group.targetLevel] = group._count._all;
@@ -289,12 +283,12 @@ export async function getAdminOverviewStats(now = new Date()): Promise<AdminOver
       sessionsStartedToday: practiceSessionsStartedToday,
       sessionsStartedThisMonth: practiceSessionsStartedThisMonth,
       sessionsCompletedThisMonth: practiceSessionsCompletedThisMonth,
-      learnersPracticedLast7Days: learnersPracticedSince(sevenDaysAgo),
-      learnersPracticedLast30Days: learnersPracticedSince(thirtyDaysAgo),
+      learnersPracticedLast7Days: learnersPracticedLast7Days.length,
+      learnersPracticedLast30Days: learnersPracticedLast30Days.length,
       completionRateThisMonth:
         practiceSessionsStartedThisMonth === 0
           ? null
-          : practiceSessionsCompletedThisMonth / practiceSessionsStartedThisMonth,
+          : practiceSessionsCompletedFromThisMonth / practiceSessionsStartedThisMonth,
       sessionsThisMonthByLevel,
       sessionsThisMonthByTaskType,
     },
