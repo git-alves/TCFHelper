@@ -39,6 +39,7 @@ function createMyTCFLabBetaSurvey() {
   addPage(form, t.closing.title, t.closing.description);
   addScale(form, t.questions.nps, true);
   addParagraph(form, t.questions.testimonial, false);
+  addMultipleChoice(form, t.questions.testimonialQuotePermission, false);
   addMultipleChoice(form, t.questions.contactPermission, true);
 
   Logger.log(t.editUrlLabel + ': ' + form.getEditUrl());
@@ -140,7 +141,7 @@ const COPY = {
     },
     closing: {
       title: '3. Fechamento',
-      description: 'O depoimento é opcional. A escolha sobre contato deve ser respondida.',
+      description: 'O depoimento e sua permissão de citação são opcionais. A escolha sobre contato deve ser respondida.',
     },
     questions: {
       name: {
@@ -218,8 +219,13 @@ const COPY = {
         highLabel: 'Extremamente provável',
       },
       testimonial: {
-        title: 'Se quiser, deixe um breve depoimento sobre sua experiência. Se autorizar que ele seja citado publicamente sem seu nome, termine o texto com “AUTORIZO CITAÇÃO ANÔNIMA”. Sem essa frase, seu texto será usado apenas para análise interna.',
+        title: 'Se quiser, deixe um breve depoimento sobre sua experiência.',
         help: '',
+      },
+      testimonialQuotePermission: {
+        title: 'Podemos citar seu depoimento publicamente?',
+        help: '',
+        options: ['Sim, sem meu nome', 'Sim, com meu primeiro nome', 'Não, apenas para uso interno'],
       },
       contactPermission: {
         title: 'Podemos entrar em contato por e-mail para uma conversa curta sobre suas respostas?',
@@ -246,7 +252,7 @@ const COPY = {
     },
     closing: {
       title: '3. Closing',
-      description: 'The testimonial is optional. The contact choice must be answered.',
+      description: 'The testimonial and quote permission are optional. The contact choice must be answered.',
     },
     questions: {
       name: { title: 'Your name', help: '' },
@@ -321,8 +327,13 @@ const COPY = {
         highLabel: 'Extremely likely',
       },
       testimonial: {
-        title: 'If you wish, leave a short testimonial about your experience. If you allow us to quote it publicly without your name, end it with “I AUTHORIZE AN ANONYMOUS QUOTE”. Without that phrase, your text will only be used for internal analysis.',
+        title: 'If you wish, leave a short testimonial about your experience.',
         help: '',
+      },
+      testimonialQuotePermission: {
+        title: 'May we quote your testimonial publicly?',
+        help: '',
+        options: ['Yes, without my name', 'Yes, with my first name', 'No, for internal use only'],
       },
       contactPermission: {
         title: 'May we contact you by e-mail for a short conversation about your responses?',

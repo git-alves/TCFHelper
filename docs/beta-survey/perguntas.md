@@ -114,13 +114,21 @@ Olá! Seu acesso beta ao MyTCFLab chegou ao fim. Você pode contar como foi sua 
 
     Por quê: fornece uma medida comparável de recomendação.
 
-13. **Se quiser, deixe um breve depoimento sobre sua experiência. Se autorizar que ele seja citado publicamente sem seu nome, termine o texto com “AUTORIZO CITAÇÃO ANÔNIMA”. Sem essa frase, seu texto será usado apenas para análise interna.**
+13. **Se quiser, deixe um breve depoimento sobre sua experiência.**
 
     Tipo: texto longo · Opcional
 
-    Por quê: obtém evidência qualitativa e só permite uso público com uma permissão explícita e verificável.
+    Por quê: obtém evidência qualitativa na linguagem do estudante.
 
-14. **Podemos entrar em contato por e-mail para uma conversa curta sobre suas respostas?**
+14. **Podemos citar seu depoimento publicamente?**
+
+    Tipo: múltipla escolha · Opcional
+
+    Opções: Sim, sem meu nome; Sim, com meu primeiro nome; Não, apenas para uso interno.
+
+    Por quê: registra uma permissão clara e separada antes de qualquer uso público do depoimento.
+
+15. **Podemos entrar em contato por e-mail para uma conversa curta sobre suas respostas?**
 
     Tipo: múltipla escolha · **Obrigatória**
 
@@ -130,6 +138,6 @@ Olá! Seu acesso beta ao MyTCFLab chegou ao fim. Você pode contar como foi sua 
 
 ## Conferência de escopo
 
-- 14 perguntas; 5 obrigatórias; 2 campos de texto longo opcionais.
+- 15 perguntas; 5 obrigatórias; 2 campos de texto longo opcionais.
 - O formulário pede apenas nome e e-mail como dados pessoais. Não pede telefone, documentos, CPF, SIN ou endereço.
 - A pesquisa trata apenas da experiência no beta.
